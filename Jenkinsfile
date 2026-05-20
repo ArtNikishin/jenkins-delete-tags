@@ -44,44 +44,61 @@ pipeline {
                         return
                     }
 
-                    def tagList = tags.split('\n')
+                    def tagList    = tags.split('\n') as List
                     def deletedTags = []
-                    def failedTags = []
+                    def failedTags  = []
+                    def batchSize   = 10
+                    def totalTags   = tagList.size()
+                    def batchNum    = 0
 
-                    // Удаление локальных тегов
-                    tagList.each { tag ->
-                        try {
-                            sh "git tag -d '${tag}'"
-                            deletedTags << tag
-                        } catch (e) {
-                            failedTags << tag
-                            echo "Не удалось удалить локальный тег: ${tag} — ${e.message}"
-                        }
-                    }
+                    echo "Всего тегов для удаления: ${totalTags}"
 
-                    // Удаление тегов из удалённого репозитория через HTTPS с логином/паролем
-                    if (deletedTags) {
-                        withCredentials([usernamePassword(
-                            credentialsId: env.GIT_CREDENTIALS_ID,
-                            usernameVariable: 'GIT_USER',
-                            passwordVariable: 'GIT_PASSWORD'
-                        )]) {
-                            def deleteRefs = deletedTags.collect { ":refs/tags/${it}" }.join(' ')
+                    withCredentials([usernamePassword(
+                        credentialsId: env.GIT_CREDENTIALS_ID,
+                        usernameVariable: 'GIT_USER',
+                        passwordVariable: 'GIT_PASSWORD'
+                    )]) {
+                        while (tagList) {
+                            def batch      = tagList.take(batchSize)
+                            tagList        = tagList.drop(batchSize)
+                            batchNum++
 
-                            // credential.helper передаёт логин/пароль напрямую в git без встраивания в URL.
-                            // Безопасно для AD-паролей со спецсимволами: @, \, #, % и т.д.
-                            sh """
-                                set +x
-                                git \
-                                    -c credential.helper='' \
-                                    -c 'credential.helper=!f() { echo "username=\$GIT_USER"; echo "password=\$GIT_PASSWORD"; }; f' \
-                                    push origin ${deleteRefs}
-                            """
+                            echo "------------------------------------------"
+                            echo "Батч ${batchNum}: обрабатываю ${batch.size()} тег(ов)..."
+
+                            def batchDeleted = []
+
+                            // Удаление локальных тегов батча
+                            batch.each { tag ->
+                                try {
+                                    sh "git tag -d '${tag}'"
+                                    batchDeleted << tag
+                                    deletedTags  << tag
+                                } catch (e) {
+                                    failedTags << tag
+                                    echo "  [ОШИБКА] Локальное удаление: ${tag} — ${e.message}"
+                                }
+                            }
+
+                            // Пуш удалений на remote
+                            if (batchDeleted) {
+                                def deleteRefs = batchDeleted.collect { ":refs/tags/${it}" }.join(' ')
+                                sh """
+                                    set +x
+                                    git \
+                                        -c credential.helper='' \
+                                        -c 'credential.helper=!f() { echo "username=\$GIT_USER"; echo "password=\$GIT_PASSWORD"; }; f' \
+                                        push origin ${deleteRefs}
+                                """
+                                echo "  Запушено: ${batchDeleted.size()} тег(ов) — [${batchDeleted.join(', ')}]"
+                            }
+
+                            echo "  Прогресс: ${deletedTags.size() + failedTags.size()} / ${totalTags}"
                         }
                     }
 
                     echo "=========================================="
-                    echo "Итог удаления тегов (${deletedTags.size()} из ${tagList.size()}):"
+                    echo "Итог удаления тегов (${deletedTags.size()} из ${totalTags}):"
                     echo "=========================================="
                     deletedTags.each { tag -> echo "  [УДАЛЁН] ${tag}" }
                     failedTags.each  { tag -> echo "  [ОШИБКА] ${tag}" }
