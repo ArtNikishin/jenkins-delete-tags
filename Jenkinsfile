@@ -66,16 +66,17 @@ pipeline {
                             usernameVariable: 'GIT_USER',
                             passwordVariable: 'GIT_PASSWORD'
                         )]) {
-                            def repoWithCreds = env.GIT_REPO_URL
-                                .replace('https://', "https://\${GIT_USER}:\${GIT_PASSWORD}@")
-
-                            sh "git remote set-url origin '${repoWithCreds}'"
-
                             def deleteRefs = deletedTags.collect { ":refs/tags/${it}" }.join(' ')
-                            sh "git push origin ${deleteRefs}"
 
-                            // Убираем credentials из remote URL после использования
-                            sh "git remote set-url origin '${env.GIT_REPO_URL}'"
+                            // credential.helper передаёт логин/пароль напрямую в git без встраивания в URL.
+                            // Безопасно для AD-паролей со спецсимволами: @, \, #, % и т.д.
+                            sh """
+                                set +x
+                                git \
+                                    -c credential.helper='' \
+                                    -c 'credential.helper=!f() { echo "username=\$GIT_USER"; echo "password=\$GIT_PASSWORD"; }; f' \
+                                    push origin ${deleteRefs}
+                            """
                         }
                     }
 
