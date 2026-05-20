@@ -6,8 +6,9 @@ pipeline {
     }
 
     environment {
-        GIT_REPO_URL      = 'https://github.com/your-org/your-repo.git' // замените на ваш репозиторий
-        GIT_CREDENTIALS_ID = 'your-git-credentials-id'                  // ID credentials (Username/Password) в Jenkins
+        GIT_REPO_URL       = 'https://github.com/your-org/your-repo.git' // замените на ваш репозиторий
+        GIT_CREDENTIALS_ID = 'your-git-credentials-id'                   // ID credentials (Username/Password) в Jenkins
+        GIT_BRANCH         = 'main'                                       // ветка репозитория
     }
 
     stages {
@@ -16,7 +17,7 @@ pipeline {
                 git(
                     url: env.GIT_REPO_URL,
                     credentialsId: env.GIT_CREDENTIALS_ID,
-                    branch: 'main'
+                    branch: env.GIT_BRANCH
                 )
             }
         }
